@@ -7,8 +7,11 @@ the target 7-tick performance (< 10ns) for SHACL validation operations.
 """
 
 import ctypes
+import logging
 import os
 import time
+
+logger = logging.getLogger(__name__)
 
 # Load the 7T runtime library
 try:
@@ -111,7 +114,7 @@ class OptimizedSHACL:
             node_id_interned = self.sparql._intern_string(node_id)
             class_id_interned = self.sparql._intern_string(class_id)
             return lib7t.shacl_check_class(self.sparql.engine, node_id_interned, class_id_interned) != 0
-        except:
+        except Exception:
             # Fallback to pattern matching
             return self.sparql.ask(node_id, "rdf:type", class_id)
     
@@ -213,8 +216,9 @@ class OptimizedSHACL:
                     property_id_interned, 
                     0  # Any object
                 ) != 0
-            except:
-                return True
+            except Exception as e:
+                logger.debug("Property existence C-primitive failed, assuming absent: %s", e)
+                return False
     
     def _count_property_values_fast(self, node_id, property_id):
         """Count property values for a node - optimized for 7 ticks"""
@@ -252,8 +256,9 @@ class OptimizedSHACL:
                 
                 return 1 if has_property else 0
                 
-            except:
-                return 1
+            except Exception as e:
+                logger.debug("Property count C-primitive fallback failed, assuming zero: %s", e)
+                return 0
 
 def benchmark_optimized_shacl():
     """Benchmark the optimized SHACL implementation for sub-10ns performance"""
