@@ -378,9 +378,56 @@ class SHACLValidator:
         return True
     
     def _validate_datatype(self, node: Dict[str, Any], constraint: Dict[str, Any]) -> bool:
-        """Validate datatype constraint"""
-        # This is a simplified validation
-        # In practice, would check actual property values
+        """Validate datatype constraint against property values in the node."""
+        path = constraint.get('path')
+        expected_datatype = constraint.get('datatype', '')
+
+        # XSD → Python type mapping
+        xsd_type_map: Dict[str, type] = {
+            'http://www.w3.org/2001/XMLSchema#integer': int,
+            'http://www.w3.org/2001/XMLSchema#int': int,
+            'http://www.w3.org/2001/XMLSchema#long': int,
+            'http://www.w3.org/2001/XMLSchema#short': int,
+            'http://www.w3.org/2001/XMLSchema#decimal': (int, float),
+            'http://www.w3.org/2001/XMLSchema#float': float,
+            'http://www.w3.org/2001/XMLSchema#double': float,
+            'http://www.w3.org/2001/XMLSchema#boolean': bool,
+            'http://www.w3.org/2001/XMLSchema#string': str,
+            'http://www.w3.org/2001/XMLSchema#anyURI': str,
+            'xsd:integer': int,
+            'xsd:int': int,
+            'xsd:decimal': (int, float),
+            'xsd:float': float,
+            'xsd:double': float,
+            'xsd:boolean': bool,
+            'xsd:string': str,
+            'xsd:anyURI': str,
+        }
+
+        expected_python_type = xsd_type_map.get(expected_datatype)
+
+        for prop in node.get('properties', []):
+            if prop.get('uri') == path or prop.get('label') == path:
+                value = prop.get('value')
+                prop_datatype = prop.get('datatype', '')
+
+                # If the property carries an explicit datatype annotation, compare it directly
+                if prop_datatype and expected_datatype:
+                    if prop_datatype != expected_datatype:
+                        return False
+
+                # If we have a Python value and know the expected type, do a type check
+                if value is not None and expected_python_type is not None:
+                    if not isinstance(value, expected_python_type):
+                        # Attempt coercion for numeric string literals
+                        if expected_python_type in (int, float, (int, float)):
+                            try:
+                                float(str(value))
+                            except (ValueError, TypeError):
+                                return False
+                        else:
+                            return False
+
         return True
     
     def _validate_pattern(self, node: Dict[str, Any], constraint: Dict[str, Any]) -> bool:
@@ -403,9 +450,39 @@ class SHACLValidator:
             return False
     
     def _validate_value_range(self, node: Dict[str, Any], constraint: Dict[str, Any]) -> bool:
-        """Validate value range constraint"""
-        # This is a simplified validation
-        # In practice, would check actual property values
+        """Validate value range constraint (sh:minInclusive / maxInclusive / minExclusive / maxExclusive)."""
+        path = constraint.get('path')
+        min_inclusive = constraint.get('minInclusive')
+        max_inclusive = constraint.get('maxInclusive')
+        min_exclusive = constraint.get('minExclusive')
+        max_exclusive = constraint.get('maxExclusive')
+
+        # If no range constraint is defined, nothing to check
+        if all(v is None for v in [min_inclusive, max_inclusive, min_exclusive, max_exclusive]):
+            return True
+
+        for prop in node.get('properties', []):
+            if prop.get('uri') == path or prop.get('label') == path:
+                raw_value = prop.get('value')
+                if raw_value is None:
+                    continue
+
+                # Coerce to numeric for comparison
+                try:
+                    numeric_value = float(raw_value)
+                except (TypeError, ValueError):
+                    # Non-numeric values cannot satisfy range constraints
+                    return False
+
+                if min_inclusive is not None and numeric_value < float(min_inclusive):
+                    return False
+                if max_inclusive is not None and numeric_value > float(max_inclusive):
+                    return False
+                if min_exclusive is not None and numeric_value <= float(min_exclusive):
+                    return False
+                if max_exclusive is not None and numeric_value >= float(max_exclusive):
+                    return False
+
         return True
     
     def _validate_node_kind(self, node: Dict[str, Any], constraint: Dict[str, Any]) -> bool:

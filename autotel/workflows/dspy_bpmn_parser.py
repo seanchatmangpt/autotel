@@ -711,14 +711,84 @@ class DspyBpmnParser(CamundaParser):
             execution_context: Dict[str, Any]
             
             def validate_input_data(self, data: Dict[str, Any]) -> Dict[str, Any]:
-                """Validate input data against SHACL shapes"""
-                # Pure validation logic - no XML parsing
-                pass
-            
+                """Validate input data against SHACL shapes.
+
+                Iterates over ``validation_rules['signature_shapes']`` to find
+                which signatures expect SHACL-constrained inputs, then builds a
+                minimal RDF graph for each relevant field and calls pyshacl.
+
+                Returns a dict with ``valid`` (bool) and ``violations`` (list of str).
+                """
+                import pyshacl as _pyshacl
+                from rdflib import Graph as _Graph, URIRef as _URIRef, Literal as _Literal, Namespace as _NS
+                from rdflib.namespace import RDF as _RDF, XSD as _XSD
+
+                violations: list = []
+                _ns = _NS("http://autotel.ai/data/")
+
+                sig_shapes: dict = (self.validation_rules or {}).get('signature_shapes', {})
+                shacl_graph: _Graph = self.shacl_shapes
+
+                if not shacl_graph or len(shacl_graph) == 0:
+                    # No SHACL shapes loaded – nothing to validate against
+                    return {'valid': True, 'violations': []}
+
+                for _sig_name, shape_maps in sig_shapes.items():
+                    input_shapes: dict = shape_maps.get('inputs', {})
+                    for field_name, shape_uri in input_shapes.items():
+                        if field_name not in data:
+                            continue
+                        value = data[field_name]
+
+                        # Build a tiny data graph for this field
+                        dg = _Graph()
+                        instance = _ns.instance
+                        dg.add((instance, _RDF.type, _URIRef(shape_uri)))
+                        predicate = _ns[field_name]
+                        if isinstance(value, bool):
+                            dg.add((instance, predicate, _Literal(value, datatype=_XSD.boolean)))
+                        elif isinstance(value, int):
+                            dg.add((instance, predicate, _Literal(value, datatype=_XSD.integer)))
+                        elif isinstance(value, float):
+                            dg.add((instance, predicate, _Literal(value, datatype=_XSD.decimal)))
+                        else:
+                            dg.add((instance, predicate, _Literal(str(value), datatype=_XSD.string)))
+
+                        conforms, _rg, results_text = _pyshacl.validate(
+                            dg, shacl_graph=shacl_graph, inference='rdfs'
+                        )
+                        if not conforms:
+                            violations.append(
+                                f"Field '{field_name}' failed SHACL shape <{shape_uri}>: {results_text}"
+                            )
+
+                return {'valid': len(violations) == 0, 'violations': violations}
+
             def execute_workflow(self, context: Dict[str, Any]) -> Dict[str, Any]:
-                """Execute the workflow with given context"""
-                # Pure execution logic - no XML parsing
-                pass
+                """Execute the workflow with given context.
+
+                Creates a SpiffWorkflow ``BpmnWorkflow`` from the stored BPMN spec,
+                seeds it with ``context`` data, runs all ready tasks to completion,
+                and returns the final workflow data.
+                """
+                from SpiffWorkflow.bpmn.workflow import BpmnWorkflow as _BpmnWorkflow
+
+                workflow = _BpmnWorkflow(self.bpmn_spec)
+
+                # Seed workflow with caller-provided context data
+                for key, value in context.items():
+                    workflow.data[key] = value
+
+                # Run the workflow until no more tasks are ready
+                workflow.do_engine_steps()
+                ready_tasks = workflow.get_tasks(state=workflow.READY)  # type: ignore[attr-defined]
+                while ready_tasks:
+                    for task in ready_tasks:
+                        task.run()
+                    workflow.do_engine_steps()
+                    ready_tasks = workflow.get_tasks(state=workflow.READY)  # type: ignore[attr-defined]
+
+                return dict(workflow.data)
         
         # Get the BPMN process specification
         specs = self.find_all_specs()
