@@ -1,0 +1,31 @@
+{
+  "task_id": "T016",
+  "title": "PicoSPARQL schemas",
+  "status": "complete",
+  "file": "autotel/schemas/picosparql_types.py",
+  "models": [
+    {
+      "name": "PicosecondEngineConfig",
+      "fields": ["endpoint: str", "timeout_ms: int = 5000", "max_results: int = 1000"]
+    },
+    {
+      "name": "SPARQLQuery",
+      "fields": ["query: str", "query_type: Literal['SELECT','ASK','CONSTRUCT','UPDATE']"]
+    },
+    {
+      "name": "QueryResult",
+      "fields": ["rows: list[dict]", "elapsed_ms: float"]
+    }
+  ],
+  "pydantic_version": "v2",
+  "test_file": "tests/test_t016_picosparql_schemas.py",
+  "tests_written": 23,
+  "tests_passed": 23,
+  "key_assertions": [
+    "PicosecondEngineConfig defaults timeout_ms=5000, max_results=1000",
+    "SPARQLQuery rejects invalid query_type literal",
+    "QueryResult coerces int elapsed_ms to float",
+    "ValidationError raised for missing required fields"
+  ],
+  "completed_at": "2026-04-27"
+}

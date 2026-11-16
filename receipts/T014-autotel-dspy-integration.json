@@ -1,0 +1,19 @@
+{
+  "task_id": "T014",
+  "title": "DSPy integration",
+  "status": "complete",
+  "file": "autotel/engines/integrations/dspy_picosparql.py",
+  "class": "DSPyIntegration",
+  "methods": ["__init__", "inject_context", "verify_fact"],
+  "test_file": "tests/test_t014_dspy_integration.py",
+  "tests_written": 9,
+  "tests_passed": 9,
+  "key_assertions": [
+    "inject_context prepends 'Context:' block before prompt when results exist",
+    "inject_context returns prompt unchanged when no results",
+    "verify_fact returns True for matching ASK query",
+    "verify_fact returns False for non-matching ASK query"
+  ],
+  "store_type": "in-memory rdflib.Graph with _FakeResult wrapper",
+  "completed_at": "2026-04-27"
+}

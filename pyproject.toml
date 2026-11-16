@@ -196,3 +196,6 @@ ignore = [
 [tool.ruff.per-file-ignores]
 "__init__.py" = ["F401"]
 "tests/*" = ["B011"]
+
+[tool.poe.tasks]
+test = "pytest tests/ -ra -q"

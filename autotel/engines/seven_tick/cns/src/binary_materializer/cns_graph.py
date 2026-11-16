@@ -6,8 +6,11 @@ High-performance graph operations with zero-copy NumPy integration
 
 import ctypes
 import ctypes.util
+import gzip
+import io
 import numpy as np
 import os
+import struct
 import sys
 from typing import Optional, Tuple, List, Dict, Any
 import warnings
@@ -496,68 +499,188 @@ class CNSGraph:
         
     def save(self, filename: str, compress: bool = True) -> None:
         """Save graph to binary file
-        
+
+        Binary format (uncompressed):
+          - 4 bytes: magic ``b'CNS1'``
+          - 4 bytes: node_count (int32, little-endian)
+          - 4 bytes: edge_count (int32, little-endian)
+          - node_count * 8 bytes: node IDs as uint64 LE
+          - edge_count * 8 bytes: edge sources as uint64 LE
+          - edge_count * 8 bytes: edge targets as uint64 LE
+          - edge_count * 8 bytes: edge weights as float64 LE
+
+        When ``compress=True`` the entire payload is gzip-compressed.
+
         Args:
             filename: Output filename
-            compress: Whether to compress the output
+            compress: Whether to gzip-compress the output (default True)
         """
-        # Note: This would require implementing the serialization functions
-        # For now, this is a placeholder
-        raise NotImplementedError("Binary serialization not yet implemented in Python bindings")
+        node_ids = self.nodes_array()
+        sources, targets, weights = self.edges_array()
+
+        node_count = len(node_ids)
+        edge_count = len(sources)
+
+        header = struct.pack("<4sii", b"CNS1", node_count, edge_count)
+        payload = (
+            header
+            + node_ids.astype("<u8").tobytes()
+            + sources.astype("<u8").tobytes()
+            + targets.astype("<u8").tobytes()
+            + weights.astype("<f8").tobytes()
+        )
+
+        if compress:
+            buf = io.BytesIO()
+            with gzip.GzipFile(fileobj=buf, mode="wb") as gz:
+                gz.write(payload)
+            data = buf.getvalue()
+        else:
+            data = payload
+
+        Path(filename).write_bytes(data)
         
     @classmethod
     def load(cls, filename: str):
         """Load graph from binary file
-        
+
+        Supports both raw and gzip-compressed files produced by :meth:`save`.
+
         Args:
             filename: Input filename
-            
+
         Returns:
             CNS graph instance
         """
-        # Note: This would require implementing the deserialization functions
-        # For now, this is a placeholder  
-        raise NotImplementedError("Binary deserialization not yet implemented in Python bindings")
+        raw = Path(filename).read_bytes()
+
+        # Detect gzip by magic bytes (0x1f 0x8b)
+        if raw[:2] == b"\x1f\x8b":
+            with gzip.GzipFile(fileobj=io.BytesIO(raw)) as gz:
+                payload = gz.read()
+        else:
+            payload = raw
+
+        # Parse header: magic(4) + node_count(i4) + edge_count(i4) = 12 bytes
+        magic, node_count, edge_count = struct.unpack_from("<4sii", payload, 0)
+        if magic != b"CNS1":
+            raise CNSFormatError(f"Invalid CNS magic bytes: {magic!r}")
+
+        offset = 12  # bytes consumed by header
+
+        node_ids = np.frombuffer(payload, dtype="<u8", count=node_count, offset=offset)
+        offset += node_count * 8
+
+        sources = np.frombuffer(payload, dtype="<u8", count=edge_count, offset=offset)
+        offset += edge_count * 8
+
+        targets = np.frombuffer(payload, dtype="<u8", count=edge_count, offset=offset)
+        offset += edge_count * 8
+
+        weights = np.frombuffer(payload, dtype="<f8", count=edge_count, offset=offset)
+
+        graph = cls(directed=True, weighted=True)
+        for nid in node_ids:
+            graph.add_node(int(nid))
+        for src, tgt, w in zip(sources, targets, weights):
+            graph.add_edge(int(src), int(tgt), weight=float(w))
+
+        return graph
 
 
 class CNSGraphView:
-    """Memory-mapped view of a CNS binary graph file (zero-copy)"""
-    
+    """Memory-mapped view of a CNS binary graph file (zero-copy).
+
+    Only supports *uncompressed* CNS1 files.  Use :meth:`CNSGraph.save` with
+    ``compress=False`` to produce a file suitable for this class.
+    """
+
+    # Header layout: 4 (magic) + 4 (node_count int32) + 4 (edge_count int32)
+    _HEADER_SIZE = 12
+
     def __init__(self, filename: str):
         """Open a memory-mapped view of a CNS binary file
-        
+
         Args:
-            filename: Path to CNS binary file
+            filename: Path to uncompressed CNS binary file
         """
         self._filename = filename
-        self._file = open(filename, 'rb')
+        self._file = open(filename, "rb")
         self._mmap = mmap.mmap(self._file.fileno(), 0, access=mmap.ACCESS_READ)
-        
+
         # Parse header to get structure info
         self._parse_header()
-        
+
     def __del__(self):
         """Cleanup memory mapping"""
-        if hasattr(self, '_mmap'):
+        if hasattr(self, "_mmap"):
             self._mmap.close()
-        if hasattr(self, '_file'):
+        if hasattr(self, "_file"):
             self._file.close()
-            
+
     def _parse_header(self):
-        """Parse the binary header"""
-        # Note: This would require implementing the binary format parsing
-        # For now, this is a placeholder
-        raise NotImplementedError("Binary format parsing not yet implemented")
-        
+        """Parse and validate the binary header.
+
+        Populates ``self._node_count``, ``self._edge_count``, and the byte
+        offsets ``self._nodes_offset`` and ``self._edges_offset`` used by the
+        zero-copy array accessors.
+
+        Raises:
+            CNSFormatError: if the magic bytes are not ``b'CNS1'``.
+        """
+        header_bytes = self._mmap[: self._HEADER_SIZE]
+        magic, node_count, edge_count = struct.unpack_from("<4sii", header_bytes, 0)
+        if magic != b"CNS1":
+            raise CNSFormatError(f"Invalid CNS magic bytes: {magic!r}")
+
+        self._node_count: int = node_count
+        self._edge_count: int = edge_count
+
+        # Byte offsets within the mmap for each array section
+        self._nodes_offset: int = self._HEADER_SIZE
+        self._edges_src_offset: int = self._nodes_offset + node_count * 8
+        self._edges_tgt_offset: int = self._edges_src_offset + edge_count * 8
+        self._edges_wt_offset: int = self._edges_tgt_offset + edge_count * 8
+
     def nodes_array(self) -> np.ndarray:
-        """Get nodes as zero-copy NumPy array"""
-        # Note: This would return a view directly into the mmaped memory
-        raise NotImplementedError("Zero-copy node access not yet implemented")
-        
+        """Return node IDs as a zero-copy NumPy array (uint64).
+
+        The returned array is a view directly into the memory-mapped file
+        region — no data is copied.
+        """
+        return np.frombuffer(
+            self._mmap,
+            dtype="<u8",
+            count=self._node_count,
+            offset=self._nodes_offset,
+        )
+
     def edges_array(self) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Get edges as zero-copy NumPy arrays"""
-        # Note: This would return views directly into the mmaped memory
-        raise NotImplementedError("Zero-copy edge access not yet implemented")
+        """Return edge arrays as zero-copy NumPy views.
+
+        Returns:
+            Tuple of (sources, targets, weights) — uint64, uint64, float64 —
+            each a view directly into the memory-mapped file region.
+        """
+        sources = np.frombuffer(
+            self._mmap,
+            dtype="<u8",
+            count=self._edge_count,
+            offset=self._edges_src_offset,
+        )
+        targets = np.frombuffer(
+            self._mmap,
+            dtype="<u8",
+            count=self._edge_count,
+            offset=self._edges_tgt_offset,
+        )
+        weights = np.frombuffer(
+            self._mmap,
+            dtype="<f8",
+            count=self._edge_count,
+            offset=self._edges_wt_offset,
+        )
+        return sources, targets, weights
 
 
 # Export main classes

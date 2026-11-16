@@ -68,9 +68,30 @@ Quality Assurance:
 - Documentation and examples for all schema types
 """
 
-# TODO: Implement PicosecondEngineConfig with performance tuning options
-# TODO: Add SPARQLQuery schema with comprehensive query type support
-# TODO: Implement ResultStructure schemas for standardized output
-# TODO: Add integration configuration schemas for external systems
-# TODO: Implement performance and metrics schema types
-# TODO: Add comprehensive validation rules and custom validators
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class PicosecondEngineConfig(BaseModel):
+    """Configuration for the PicosecondSPARQL engine."""
+
+    endpoint: str
+    timeout_ms: int = Field(default=5000, ge=1)
+    max_results: int = Field(default=1000, ge=1)
+
+
+class SPARQLQuery(BaseModel):
+    """A SPARQL query with its type classification."""
+
+    query: str
+    query_type: Literal["SELECT", "ASK", "CONSTRUCT", "UPDATE"]
+
+
+class QueryResult(BaseModel):
+    """Result of a SPARQL query execution."""
+
+    rows: list[dict]
+    elapsed_ms: float

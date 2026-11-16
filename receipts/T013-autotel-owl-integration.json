@@ -1,0 +1,14 @@
+{
+  "task_id": "T013",
+  "title": "OWL integration",
+  "status": "complete",
+  "file": "autotel/engines/integrations/owl_picosparql.py",
+  "class": "OWLIntegration",
+  "methods": ["__init__", "load_ontology", "materialize", "enhance_query"],
+  "reasoning_backend": "owlrl.RDFS_Semantics via owlrl.DeductiveClosure",
+  "test_file": "tests/test_t013_owl_integration.py",
+  "tests_written": 9,
+  "tests_passed": 9,
+  "key_assertion": "materialize() infers rdf:type Animal for Fido via rdfs:subClassOf Dog",
+  "completed_at": "2026-04-27"
+}

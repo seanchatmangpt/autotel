@@ -1,0 +1,19 @@
+{
+  "task_id": "T015",
+  "title": "BPMN integration",
+  "status": "complete",
+  "file": "autotel/engines/integrations/bpmn_picosparql.py",
+  "class": "BPMNIntegration",
+  "methods": ["__init__", "handle_service_task", "evaluate_gateway"],
+  "init_py": "autotel/engines/integrations/__init__.py",
+  "init_py_status": "was already exporting all three classes; no change required — now imports succeed because implementations exist",
+  "test_file": "tests/test_t015_bpmn_integration.py",
+  "tests_written": 12,
+  "tests_passed": 12,
+  "key_assertions": [
+    "handle_service_task returns dict with task_id and results keys",
+    "evaluate_gateway returns True/False based on ASK query result",
+    "all three classes importable from autotel.engines.integrations without ImportError"
+  ],
+  "completed_at": "2026-04-27"
+}

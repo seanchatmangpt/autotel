@@ -75,9 +75,31 @@ Configuration Options:
 - Integration with external knowledge sources
 """
 
-# TODO: Implement DSPyIntegration class with DSPy module extensions
-# TODO: Add semantic context injection for LLM workflows
-# TODO: Implement knowledge retrieval and fact verification modules
-# TODO: Add hybrid reasoning coordination between LLM and semantic systems
-# TODO: Implement performance optimization for real-time integration
-# TODO: Add comprehensive testing and evaluation framework
+from __future__ import annotations
+
+from typing import Any
+
+
+class DSPyIntegration:
+    """Integration between DSPy LLM workflows and PicosecondSPARQL store."""
+
+    def __init__(self, store: Any) -> None:
+        self._store = store
+
+    def inject_context(self, prompt: str, context_query: str) -> str:
+        """Run *context_query* against the store and prepend results to *prompt*."""
+        result = self._store.query(context_query)
+        rows: list[dict] = result.data if hasattr(result, "data") and isinstance(result.data, list) else []
+        if rows:
+            context_lines = "\n".join(
+                ", ".join(f"{k}={v}" for k, v in row.items()) for row in rows
+            )
+            return f"Context:\n{context_lines}\n\n{prompt}"
+        return prompt
+
+    def verify_fact(self, claim: str, sparql: str) -> bool:
+        """Run a SPARQL ASK query and return the boolean result."""
+        result = self._store.query(sparql)
+        if hasattr(result, "data"):
+            return bool(result.data)
+        return bool(result)
