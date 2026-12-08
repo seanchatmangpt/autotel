@@ -1,307 +1,173 @@
-# AutoTel - Enterprise BPMN 2.0 Orchestration Framework
+# autotel
 
-AutoTel is an enterprise-grade **BPMN 2.0 orchestration framework** that combines workflow automation with AI-powered decision making, semantic validation, and comprehensive telemetry. It integrates seven key pillars, all implemented as unified processors:
+`autotel` is a Python 3.11+ BPMN 2.0 orchestration framework with OpenTelemetry tracing built into every CLI
+command. `pyproject.toml` names the distribution `autotel-prototype` (version 0.1.0) and describes it as an
+"Enterprise BPMN 2.0 orchestration engine with zero-touch telemetry integration"; `autotel/__init__.py` carries a
+near-variant docstring, "AutoTel - Enterprise BPMN 2.0 Orchestration with Zero-Touch Telemetry", and
+`__version__ = "0.1.0"`. It executes BPMN on the SpiffWorkflow engine and routes BPMN, DMN, DSPy, SHACL, OWL,
+Jinja2, SPARQL and OTEL inputs through one processor base class (`autotel/processors/base.py`). A Typer CLI
+(`autotel/cli.py`) exposes the commands. The tree also carries `autotel/engines/seven_tick/`, a nested engine
+subproject with its own `Makefile`, `requirements.txt` and `CLAUDE.md` (2,188 of the 2,596 tracked files).
 
-- **BPMN 2.0** - Business process modeling and execution
-- **DMN** - Decision Model and Notation for business rules
-- **DSPy** - AI-powered intelligent services (XML-only configuration, no hardcoded Python config)
-- **SHACL** - Data validation and constraints (replaces LinkML for validation)
-- **OWL** - Semantic ontology processing
-- **Jinja2** - Dynamic template processing (now with unified JinjaProcessor)
-- **OpenTelemetry** - Comprehensive observability
-- **AnyStore** - Universal data persistence layer supporting multiple formats
+## Install
 
-## Unified Processor Architecture
+Requirements come from `pyproject.toml`; `uv.lock` is committed at the root. Shell examples below use a `$`
+prompt prefix; type the command without it.
 
-All core processors (BPMN, DMN, DSPy, SHACL, OWL, Jinja2, OTEL) follow a unified architecture:
-- **Type-safe Pydantic models** for config, results, and data
-- **Telemetry-first**: All operations are traced and logged using OpenTelemetry (or a no-op fallback)
-- **Contract-based programming**: Pre/postconditions for all processor entry points
-- **80/20 happy-path focus**: Processors implement the most common use cases robustly, letting rare errors crash (let it crash philosophy)
-- **Comprehensive error handling and logging**
-- **XML-first**: All configuration and definitions are in XML (especially for DSPy)
-- **No LinkML for validation**: SHACL and OWL are now used exclusively for schema and data validation
+```bash
+$ git clone https://github.com/seanchatmangpt/autotel.git
+$ cd autotel
+$ uv sync                          # or: pip install -e '.[dev]'
+$ uv run autotel version           # prints the AutoTel component version table
+```
 
-## Project Structure
+The `[project.scripts]` entry installs the `autotel` console script from `autotel.cli:app`.
+
+Note: the root `Makefile` and `setup.sh` still reference `requirements.txt`, `bpmn_orchestrator.py` and
+`autotel_prototype.py` at the repository root. None of those exist there at this commit (`requirements.txt` lives
+only under `autotel/engines/seven_tick/`, `run_demo.py` only under `scripts/`), so the `make install`, `make lint`
+and `make format` targets and `setup.sh` are stale and are not the way in.
+
+## CLI
+
+Every command in `autotel/cli.py` is wrapped by `otel_command` (`autotel/utils/helpers.py`), which opens a span
+and instantiates `TelemetryManager` with LinkML validation required. Commands at this commit:
+
+| Command | Purpose | Key options |
+|---|---|---|
+| `autotel version` | Print component version table | none |
+| `autotel init` | Initialize with a config file | `--config`, `--telemetry-schema`, `--validation-level` |
+| `autotel run <file.bpmn>` | Execute a BPMN workflow | `--input`, `--input-file`, `--process-id`, `--dmn`, `--output`, `--verbose` |
+| `autotel list` | List workflows, processes or DMN decisions | `--workflows`, `--processes`, `--dmn`, `--all` |
+| `autotel workflow` | Validate, inspect or export a workflow | `--validate`, `--info`, `--export` |
+| `autotel validate <file>` | Validate OWL, SHACL, DSPy, BPMN, DMN or YAML | `--strict` |
+| `autotel telemetry` | Show or export telemetry | `--stats`, `--export`, `--format` |
+| `autotel dspy` | List or call DSPy signatures | `--list`, `--call`, `--input`, `--stats`, `--clear-cache` |
+| `autotel pipeline` | Run the OWL / SHACL / DSPy semantic pipeline | `--execute`, `--owl`, `--shacl`, `--dspy`, `--input`, `--data` |
+| `autotel jinja` | Render or validate Jinja template XML | `--process`, `--template`, `--variables`, `--data`, `--validate`, `--list` |
+| `autotel otel` | Analyze or convert OTEL trace data | `--analyze`, `--convert`, `--file`, `--data`, `--spans`, `--metrics`, `--logs` |
+| `autotel config` | Show or validate configuration | `--show`, `--validate` |
+
+Example invocations (repository files named exist at this commit; `vars.json` and `traces.json` are
+user-supplied runtime inputs and are not in the tree):
+
+```bash
+$ autotel run bpmn/autotel_camunda_example.bpmn --input '{"data": "test"}'
+$ autotel list --workflows
+$ autotel validate examples/sample_shacl.xml
+$ autotel pipeline --execute --owl examples/sample_owl.xml --shacl examples/sample_shacl.xml \
+    --dspy examples/sample_dspy.xml --input examples/sample_input.json
+$ autotel jinja --process --template templates/processor_generator.xml --variables vars.json
+$ autotel telemetry --stats
+$ autotel otel --analyze --file traces.json
+$ autotel config --show
+```
+
+Configuration is loaded through Confz (`autotel/config.py`: `DSPyConfig`, `WorkflowConfig`, model and signature
+overrides). `examples/autotel_config.yaml` is the sample config. There is no global `--no-telemetry` switch in
+`autotel/cli.py` at this commit; `otel_command` always constructs the telemetry manager.
+
+## Project layout (at this commit)
 
 ```
 autotel/
-├── core/           # Framework, orchestrator, telemetry
-├── factory/        # Processor factories, dynamic processor generation
-├── helpers/        # Contracts, error handling, telemetry helpers
-├── processors/     # Unified processor implementations (bpmn, dmn, dspy, shacl, owl, jinja, otel, sparql)
-├── schemas/        # Pydantic models for processor data
-├── stores/         # Data persistence layer (AnyStore, JSONStore, YAMLStore, etc.)
-├── utils/          # Utility functions
-├── workflows/      # Workflow engine integrations
-└── autotel_cli.py  # Typer-based CLI
+├── cli.py, config.py, __init__.py     Typer CLI, Confz config, package exports (__version__ = "0.1.0")
+├── core/          framework.py, orchestrator.py, telemetry.py (TelemetryManager, TelemetryConfig)
+├── engines/       hyperintelligent/ (optimizer and orchestrator modules), integrations/ (pico-SPARQL bridges),
+│                  seven_tick/ (nested engine subproject; own Makefile, requirements.txt, CLAUDE.md)
+├── factory/       compiler / linker / executor pipeline, ontology_compiler, validation_compiler, processors/
+├── helpers/       contract.py, config/ loader, errors/, telemetry/ (span, metric), xml.py, helpers.py
+├── processors/    base.py, registry.py, meta.py + bpmn, dmn, dspy, jinja, otel, owl, shacl, sparql, picosparql
+├── schemas/       pydantic types per pillar, linkml.py, validation.py
+├── stores/        base.py, registry.py, any_store.py + json, yaml, pickle, xml, parquet, sqlite, rdf_graph,
+│                  picosparql and memory_cache stores
+├── utils/         dspy_services.py, advanced_dspy_services.py, owl_integration.py, helpers.py
+└── workflows/     spiff.py, autotel_camunda.py, camunda_engine.py, dmn_parser.py, execution_engine.py, telemetry_*
+bpmn/              22 example BPMN files (26 files in total, incl. 3 DMN and 1 .llmtemp.xml)
+examples/          sample OWL / SHACL / DSPy XML, YAML schemas, demo scripts, cli_usage.md
+ontologies/        BPMN 2.0 and Scrum reference ontologies (RDF / OWL / SHACL)
+schemas/           telemetry LinkML and YAML schemas
+templates/         processor_generator.xml, email_templates.py
+scripts/           run_demo.py, run_tests.py, generate_unified_processors.py, validation scripts
+docs/              79 files: PRD.md, README.md, processors/, operation-dogfood/, design notes
+tests/             108 Python modules (103 named test_*.py, plus conftest.py, factories.py and 3 helpers)
+jira/, payments_evidence/   planning tickets and payment settlement OTEL-to-OCEL evidence
 ```
 
-## Features
+### Processors
 
-- **Unified Processor Pattern**: All processors share a common interface, config, and telemetry
-- **BPMN 2.0 Orchestration**: Complete workflow automation with SpiffWorkflow engine (FAANG-level implementation)
-- **DMN Integration**: Business rule execution with decision tables
-- **AI-Powered Services**: DSPy integration for intelligent task execution (XML-only)
-- **Semantic Validation**: SHACL constraint validation and OWL ontology processing
-- **Dynamic Templating**: Jinja2 integration for dynamic content generation (via JinjaProcessor)
-- **Comprehensive Telemetry**: OpenTelemetry integration (telemetry is the only source of truth for system behavior)
-- **Universal Data Persistence**: AnyStore supports JSON, YAML, Pickle, XML, Parquet, and SQLite formats
-- **Factory Boy Integration**: All processors and test data are generated and validated using Factory Boy
-- **80/20 Rule**: Focus on robust happy-path implementation, let rare errors crash
-- **Enterprise Ready**: Production-grade error handling and validation
-- **Pydantic v2 Ready**: Enhanced type safety and performance
+`autotel/processors/base.py` defines `BaseProcessor` with a Pydantic `ProcessorConfig` and `ProcessorResult`;
+`autotel/helpers/contract.py` supplies pre/postcondition decorators; `autotel/processors/meta.py` registers
+per-processor metadata. Concrete processors: `bpmn_processor.py`, `dmn_processor.py`, `dspy_processor.py`,
+`jinja_processor.py`, `otel_processor.py`, `owl_processor.py`, `shacl_processor.py`, `sparql_processor.py` and
+`picosparql_processor.py`. DSPy signatures are declared in XML and served through `autotel/utils/dspy_services.py`.
 
-## Quick Start
+### Stores
 
-### Installation
+`autotel/stores/any_store.py` (`AnyStore`) picks a format backend from the file extension and registers
+extensions through `register_store_extension`. Backends at this commit: JSON, YAML, Pickle, XML, Parquet, SQLite,
+plus `rdf_graph.py`, `picosparql_store.py` and `memory_cache.py`. `examples/any_store_usage.py` shows the API.
+
+### LinkML
+
+LinkML is still present: `pyproject.toml` depends on `linkml-runtime`, `autotel/schemas/linkml.py` defines the
+`LinkMLProcessor`, `otel_command` sets `require_linkml_validation=True`, and `schemas/*.linkml.yaml` hold the
+telemetry schemas. SHACL (`pyshacl`) and OWL (`owlready2`, `rdflib`) run alongside it.
+
+## Testing
+
+Tests live under `tests/` (`testpaths = ["tests"]` in `pyproject.toml`; `pytest.ini` sets `-ra` and warning
+filters). The former top-level scripts such as `test_all_processors_integration.py`, `test_pipeline.py` and
+`test_any_store.py` are now `tests/` modules.
 
 ```bash
-# Clone the repository
-git clone <repository-url>
-cd autotel
-
-# Install dependencies using uv
-uv sync
-
-# Install the package
-uv pip install -e .
+$ uv run pytest                                   # whole suite (marks: slow, integration, unit)
+$ uv run pytest tests/test_bpmn_processor.py
+$ uv run pytest tests/test_all_processors_integration.py
+$ uv run pytest tests/test_any_store.py
+$ uv run python scripts/run_tests.py all          # wrapper: fast | all | dspy | integration | slow | manual
 ```
 
-### Basic Usage
+`tests/factories.py` provides factory_boy fixtures; `tests/conftest.py` is the shared fixture module.
 
-```bash
-# Show version and system information
-autotel version
+## Documentation
 
-# Initialize AutoTel with configuration
-autotel init
-
-# Run a BPMN workflow
-autotel run bpmn/simple_process.bpmn --input '{"data": "test"}'
-
-# List available workflows
-autotel list --workflows
-
-# Validate BPMN workflow
-autotel validate bpmn/simple_process.bpmn
-
-# Execute semantic pipeline
-autotel pipeline execute --owl ontology.owl --shacl shapes.shacl --dspy signatures.dspy --input data.json
-```
-
-## Architecture
-
-### Seven Pillars Integration
-
-AutoTel integrates seven key technologies into a unified orchestration framework, each as a unified processor:
-
-1. **BPMN 2.0** - Business process modeling and execution using SpiffWorkflow
-2. **DMN** - Decision Model and Notation for business rule execution
-3. **DSPy** - AI-powered intelligent services with dynamic signatures (XML-only)
-4. **SHACL** - Data validation and constraint checking (no LinkML)
-5. **OWL** - Semantic ontology processing and reasoning
-6. **Jinja2** - Dynamic template processing and content generation (unified JinjaProcessor)
-7. **OpenTelemetry** - Comprehensive observability and monitoring
-
-### Data Persistence Layer
-
-AutoTel includes a universal data persistence layer with **AnyStore**:
-
-- **Format Detection**: Automatically detects file format by extension
-- **Multiple Formats**: JSON, YAML, Pickle, XML, Parquet, SQLite
-- **Unified Interface**: Single API for all storage operations
-- **Telemetry Integration**: All storage operations are traced
-- **Error Handling**: Graceful fallback and detailed error reporting
-- **Metadata Enrichment**: Automatic metadata and timestamp tracking
-- **Extensible Registry**: Support for custom format implementations
-
-### Workflow Execution Pipeline
-
-```
-BPMN XML → Parser → Workflow Engine → Task Execution → Results + Telemetry
-    ↓
-DMN XML → Decision Engine → Rule Evaluation
-    ↓
-DSPy XML → Signature Registry → AI Service Execution
-    ↓
-SHACL XML → Validation Engine → Data Validation
-    ↓
-OWL XML → Ontology Engine → Semantic Processing
-    ↓
-Jinja2 XML → Template Engine → Dynamic Content Generation
-    ↓
-OTEL XML → Telemetry Engine → Observability & Monitoring
-    ↓
-AnyStore → Data Persistence → Multi-format Storage
-```
-
-### Core Components
-
-- **Workflow Engine**: SpiffWorkflow-based BPMN execution engine (FAANG-level)
-- **DMN Engine**: Decision table execution and business rule processing
-- **DSPy Integration**: AI service execution with dynamic signatures (XML-only)
-- **Telemetry Manager**: OpenTelemetry integration with fallback support
-- **OWL Processor**: Semantic ontology processing (unified)
-- **SHACL Processor**: Constraint validation processing (unified, replaces LinkML)
-- **JinjaProcessor**: Dynamic template processing and rendering (unified)
-- **SPARQL Processor**: SPARQL query parsing and template extraction (unified)
-- **AnyStore**: Universal data persistence with format detection
-- **Factory Integration**: All test data and configs generated with Factory Boy
-
-## CLI Commands
-
-### Core Commands
-
-- `autotel version` - Show version and system information
-- `autotel init` - Initialize AutoTel with configuration
-- `autotel run <workflow.bpmn>` - Run a BPMN workflow
-- `autotel list --workflows` - List available workflows
-- `autotel validate <file>` - Validate BPMN/DMN/OWL/SHACL/DSPy files
-- `autotel workflow --validate <file>` - Validate workflow structure
-
-### Telemetry Commands
-
-- `autotel telemetry --stats` - Show telemetry statistics
-- `autotel telemetry --export <file>` - Export telemetry data
-- `autotel --no-telemetry <command>` - Run any command without telemetry
-
-### Workflow Commands
-
-- `autotel run <workflow.bpmn> --input <json>` - Run workflow with input data
-- `autotel run <workflow.bpmn> --input-file <file.json>` - Run workflow with input file
-- `autotel run <workflow.bpmn> --dmn <decision.dmn>` - Run workflow with DMN decisions
-- `autotel list --processes` - List processes in workflow files
-- `autotel list --dmn` - List DMN decisions
-- `autotel workflow --info <file>` - Show workflow information
-
-### DSPy Commands
-
-- `autotel dspy --list` - List available DSPy signatures
-- `autotel dspy --call <signature>` - Call a DSPy signature (XML-only config)
-
-### Jinja2 Commands
-
-- `autotel jinja --render <template.xml>` - Render Jinja2 template
-- `autotel jinja --validate <template.xml>` - Validate Jinja2 template
-- `autotel jinja --process <template.xml> --context <data.json>` - Process template with context
-
-## Testing & Development
-
-### Running Tests
-
-```bash
-# Run all tests
-uv run pytest
-
-# Run integration tests (including all processors and Factory Boy data)
-uv run python test_all_processors_integration.py
-uv run python test_pipeline.py
-
-# Run dynamic workflow tests
-uv run python test_dynamic_dspy_jinja_bpmn.py
-
-# Run AnyStore tests
-uv run python test_any_store.py
-```
-
-### Best Practices
-
-- **Telemetry is the only source of truth**: All claims of feature implementation or correctness must be validated against actual telemetry output (spans, events, traces)
-- **80/20 Rule**: Focus on robust happy-path implementation, let rare errors crash
-- **Factory Boy**: All test data and configs are generated with Factory Boy, no hardcoded values
-- **XML-Only DSPy**: DSPy configuration and definitions are always in XML, never in Python code
-- **No LinkML**: SHACL and OWL are used for all validation
-- **Unified Processor Pattern**: All processors follow the same interface, config, and telemetry pattern
-- **Data Persistence**: Use AnyStore for all data storage operations with automatic format detection
-
-### Adding New Processors
-
-1. Create processor in `autotel/processors/` (not `autotel/factory/processors/`)
-2. Implement telemetry integration with fallback
-3. Add CLI commands in `autotel_cli.py`
-4. Write comprehensive tests with Factory Boy integration
-5. Follow Pydantic v2 migration guidelines (see `PYDANTIC-V2-PROCESSOR-REFACTOR.md`)
-
-### Telemetry Best Practices
-
-1. **Always use fallback**: Use `get_telemetry_manager_or_noop()` instead of direct instantiation
-2. **Graceful degradation**: Ensure operations work without telemetry
-3. **Schema validation**: Use SHACL/OWL schemas for validation (no LinkML)
-4. **Error handling**: Capture failures in telemetry, don't let telemetry cause failures
-
-## Recent Updates
-
-### Latest Features
-- **AnyStore Universal Data Persistence**: Multi-format data storage with automatic format detection (JSON, YAML, Pickle, XML, Parquet, SQLite) and extensible registry
-- **FAANG-Level BPMN Processor**: Enhanced BPMN processor with unified telemetry, robust error handling, and best-practice metadata registration using CamundaParser
-- **Unified SPARQL Processor**: SPARQL processor with factoryboy integration, query extraction, and template processing capabilities
-- **Comprehensive Documentation**: Complete AnyStore documentation with quick reference guides and implementation details
-- **Unified JinjaProcessor**: Dynamic template processing with XML configuration, telemetry, and contract-based programming
-- **Factory Boy Integration**: All processors and test data are generated and validated using Factory Boy
-- **SHACL/OWL Validation**: All validation now uses SHACL and OWL (no LinkML)
-- **80/20 Happy Path**: All processors focus on robust happy-path implementation, let rare errors crash
-- **Pydantic v2 Migration Plan**: Comprehensive refactor strategy for enhanced performance
-
-### Performance Improvements
-- **Unified Processor Pattern**: All processors now follow a unified architecture
-- **Test Coverage**: Enhanced integration testing with real processor methods and Factory Boy data
-- **Error Handling**: Improved validation and error reporting
-- **Telemetry**: Better span tracking and metrics collection
-- **Data Persistence**: Optimized storage operations with format-specific backends
-
-## Troubleshooting
-
-### Telemetry Issues
-
-If telemetry is causing problems:
-
-```bash
-# Disable telemetry globally
-autotel --no-telemetry <command>
-
-# Check telemetry status
-autotel telemetry --stats
-
-# Export telemetry for debugging
-autotel telemetry --export debug.json
-```
-
-### Common Issues
-
-1. **SHACL/OWL schema not found**: Ensure your schema files are in the project root
-2. **OpenTelemetry initialization fails**: Use `--no-telemetry` flag or check dependencies
-3. **OWL parsing errors**: Validate OWL file format and namespace declarations
-4. **DMN parsing issues**: Check XML namespace format (use default namespace, not prefixed)
-5. **Jinja2 template errors**: Validate XML structure and CDATA sections
-6. **AnyStore format detection fails**: Check file extension or specify format explicitly
-
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Implement changes with telemetry integration
-4. Add tests with Factory Boy integration for robust data generation
-5. Follow Pydantic v2 migration guidelines for new processors
-6. Ensure backward compatibility and graceful degradation
-7. Submit a pull request
-
-### Development Guidelines
-
-- **Telemetry First**: All operations should work with and without telemetry
-- **Factory Boy**: Use Factory Boy for test data generation instead of hardcoded values
-- **Type Safety**: Follow Pydantic v2 patterns for data validation
-- **Error Handling**: Implement graceful error handling with detailed telemetry
-- **Testing**: Write comprehensive integration tests for all processor combinations
-- **Data Persistence**: Use AnyStore for all storage operations with proper format detection
+- `docs/README.md` and `docs/PRD.md` - product framing and requirements
+- `docs/processors/` - per-processor docs; `docs/PYDANTIC-V2-PROCESSOR-REFACTOR.md` - the processor refactor guide
+- `DEV-ROADMAP.md` - roadmap from the current BPMN system to the "v8" ontology-driven design
+- `WORKING-BACKWARDS-AUTOTEL-V8-README.md`, `FORWARD_DEPLOYMENT.md` - v8 notes and portfolio context
+- `autotel/engines/seven_tick/` - the nested engine's own `DEMO_README.md`, `7T-PROTOTYPE.md` and friends
 
 ## License
 
-[License information]
+MIT, per `LICENSE` ("Copyright (c) 2024 AutoTel Prototype"); `pyproject.toml` declares `license = { text = "MIT" }`.
 
-## Support
+## Repository status
 
-For support and questions:
-- [Documentation](link-to-docs)
-- [Issues](link-to-issues)
-- [Discussions](link-to-discussions)
+All rows are read from the remote tip of `main`, not from a local checkout. `R` below stands for `/Users/sac/autotel`
+and `S` for the full tip sha `52c23c4b960e0d3ecd414b0bce5a35b565c8975d`; the commands were run as written.
+
+| Item | Value | How it was derived |
+|---|---|---|
+| As-of commit | `52c23c4b96` | `git -C $R rev-parse --short=10 $S` |
+| Branch | `main` (remote `https://github.com/seanchatmangpt/autotel.git`) | task brief; tip merge of PR #7 `test/payments-mutant-kill-fix3` |
+| Primary language | Python: 94,633 `.py` lines vs 4,846 `.sh` lines (Markdown, 164,804 lines, is docs) | command A below |
+| Active source lines | 94,633 `.py` lines (37,963 of them under `autotel/engines/seven_tick/`; 27,943 under `tests/`) | command A below |
+| Tracked files | 2,596 | `git -C $R ls-tree -r --name-only $S \| wc -l` |
+| Last commit date | 2026-09-29T15:44:08-07:00 | `git -C $R log -1 --format=%cI $S` |
+| Status | dormant | last commit is 70 days before 2026-12-08; 0 commits since 2026-11-08 (command B below) |
+| README at tip | last changed 2025-07-17 | `git -C $R log -1 --format=%cI $S -- README.md` |
+
+Command A (lines per extension at the tip):
+
+```bash
+git -C $R ls-tree -r --name-only $S | grep -E '\.py$' | sed "s|^|$S:|" | xargs -n 200 git -C $R show | wc -l
+```
+
+Run the same pipeline with `\.sh$` and `\.md$` for the other two counts. Command B (commits in the last 30 days):
+
+```bash
+git -C $R log --since=2026-11-08 --format=%h $S | wc -l
+```
+
+Rule used: active = commit in the last 30 days; dormant = 30 to 365 days; archived = over a year or the docs say so.
